@@ -1,0 +1,154 @@
+name: Build iOS arm64
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BINARY: gemini-web2api-ios-arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Configure iPhoneOS compilers
+        run: |
+          trap 'echo "::error title=iPhoneOS toolchain::Failed to configure iPhoneOS compilers (line $LINENO)."' ERR
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          clang="$(xcrun --sdk iphoneos --find clang)"
+          clangxx="$(xcrun --sdk iphoneos --find clang++)"
+          test -d "$sdk" && test -x "$clang" && test -x "$clangxx" || {
+            echo '::error title=iPhoneOS toolchain::SDK directory or compiler is missing.'
+            exit 1
+          }
+          wrappers="$(mktemp -d "${RUNNER_TEMP:?}/iphoneos-cc.XXXXXX")"
+          for name in cc cxx; do
+            compiler="$clang"
+            if [[ "$name" == cxx ]]; then compiler="$clangxx"; fi
+            printf '#!/bin/bash\nexec %q "$@" -target arm64-apple-ios15.0 -isysroot %q\n' \
+              "$compiler" "$sdk" > "$wrappers/$name"
+            chmod +x "$wrappers/$name"
+          done
+          {
+            printf 'CC=%s\nCXX=%s\nIPHONEOS_SDK=%s\n' "$wrappers/cc" "$wrappers/cxx" "$sdk"
+          } >> "$GITHUB_ENV"
+          {
+            echo '### iPhoneOS toolchain'
+            printf '    %s\n' "$(go version)" "SDK: $sdk" "clang: $clang" "clang++: $clangxx" 'Target: arm64-apple-ios15.0'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Go executable for iOS
+        env:
+          CGO_ENABLED: '1'
+          GOOS: ios
+          GOARCH: arm64
+        run: |
+          trap 'echo "::error title=Go iOS build::Build step failed unexpectedly (line $LINENO)."' ERR
+          log="$(mktemp "${RUNNER_TEMP:?}/go-ios-build.XXXXXX")"
+          if go build -ldflags='-s -w' -trimpath -o "$BINARY" . 2>&1 | tee "$log"; then
+            printf '\n### Go build\n\nBuilt `%s` with `GOOS=ios GOARCH=arm64 CGO_ENABLED=1`.\n' \
+              "$BINARY" >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            {
+              printf '\n### Go build failed (exit %s)\n\n' "$status"
+              tail -n 100 "$log" | sed 's/^/    /'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Keep the initial errors and the final linker output in the check run.
+            message="$(if [[ $(wc -l < "$log") -le 50 ]]; then cat "$log"; else
+              head -n 20 "$log"; echo '… (see step log for full output)'; tail -n 30 "$log"
+            fi | LC_ALL=C cut -c 1-350)"
+            message="${message:0:6000}"
+            message="${message//%/%25}"
+            message="${message//$'\r'/%0D}"
+            message="${message//$'\n'/%0A}"
+            printf '::error title=Go iOS build::Exit %s. %s\n' "$status" "$message"
+            exit "$status"
+          fi
+
+      - name: Verify iOS Mach-O and linked libraries
+        run: |
+          set -E
+          trap 'echo "::error title=iOS Mach-O verification::Evidence collection or validation failed (line $LINENO). See the step summary and log."' ERR
+          evidence="$(mktemp -d "${RUNNER_TEMP:?}/ios-evidence.XXXXXX")"
+          {
+            printf '\n### Mach-O evidence\n\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          record() {
+            local label="$1"
+            shift
+            printf '\n**%s**\n\n' "$label" >> "$GITHUB_STEP_SUMMARY"
+            "$@" 2>&1 | tee "$evidence/$label" | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          record file file "$BINARY"
+          record lipo lipo -archs "$BINARY"
+          record vtool xcrun vtool -show-build "$BINARY"
+          record otool otool -L "$BINARY"
+          record load-commands otool -l "$BINARY" | grep -E '^    (Load command| +cmd | +platform | +minos | +name | +path )'
+          python3 - "$evidence" "$IPHONEOS_SDK" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import re
+          import sys
+
+          evidence, sdk = map(Path, sys.argv[1:])
+
+          def read(name):
+              return (evidence / name).read_text()
+
+          def reject(message):
+              escaped = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title=iOS Mach-O verification::{escaped}', flush=True)
+              raise SystemExit(1)
+
+          if read('lipo').strip() != 'arm64' or 'Mach-O 64-bit executable arm64' not in read('file'):
+              reject('Expected a Mach-O executable with exactly one arm64 slice.')
+
+          build = read('vtool')
+          platforms = re.findall(r'^\s*platform\s+(\S+)\s*$', build, re.M)
+          minimums = re.findall(r'^\s*minos\s+(\d+(?:\.\d+){0,2})\s*$', build, re.M)
+          if platforms not in (['IOS'], ['2']) or len(minimums) != 1:
+              reject(f'Expected one iPhoneOS LC_BUILD_VERSION and minos; found platforms={platforms}, minos={minimums}.')
+          minimum = tuple(map(int, minimums[0].split('.')))
+          if (minimum + (0, 0, 0))[:3] > (17, 2, 1):
+              reject(f'Minimum iOS {minimums[0]} exceeds iOS 17.2.1.')
+
+          if re.search(r'^\s*cmd\s+LC_RPATH\s*$', read('load-commands'), re.M):
+              reject('The executable contains LC_RPATH.')
+          links = read('otool').splitlines()[1:]
+          if not links:
+              reject('otool -L reported no linked libraries; expected iOS system libraries.')
+          for line in links:
+              match = re.fullmatch(r'\s+(.+?) \(compatibility version .+\)', line)
+              if not match:
+                  reject(f'Unrecognized otool dependency: {line!r}')
+              name = match[1]
+              path = PurePosixPath(name)
+              if (name != str(path) or '..' in path.parts or not name.startswith((
+                      '/usr/lib/', '/System/Library/Frameworks/', '/System/Library/PrivateFrameworks/'))):
+                  reject(f'Non-system dependency: {name}')
+              sdk_path = sdk / name.lstrip('/')
+              stub = sdk_path.with_suffix('.tbd') if path.suffix == '.dylib' else sdk_path.with_name(path.name + '.tbd')
+              if not (sdk_path.is_file() or stub.is_file()):
+                  reject(f'Dependency is not present in the iPhoneOS SDK: {name}')
+          PY
+          printf '\nVerified: arm64 iPhoneOS executable, minos ≤ 17.2.1, SDK system libraries only, no LC_RPATH.\n' \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified iOS executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-web2api-ios-arm64
+          path: gemini-web2api-ios-arm64
+          if-no-files-found: error
