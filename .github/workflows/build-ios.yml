@@ -3,6 +3,7 @@ name: Build iOS arm64
 on:
   push:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
