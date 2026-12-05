@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.daylight.gemini-web2api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PREFIX@/usr/libexec/gemini-web2api-launcher</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>UserName</key>
+	<string>mobile</string>
+	<key>WorkingDirectory</key>
+	<string>@ROOTFS@/var/mobile/Library/Application Support/gemini-web2api</string>
+	<key>StandardOutPath</key>
+	<string>@ROOTFS@/var/mobile/Library/Application Support/gemini-web2api/launcher.log</string>
+	<key>StandardErrorPath</key>
+	<string>@ROOTFS@/var/mobile/Library/Application Support/gemini-web2api/launcher.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/var/mobile</string>
+	</dict>
+</dict>
+</plist>

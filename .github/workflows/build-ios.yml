@@ -43,7 +43,7 @@ jobs:
             chmod +x "$wrappers/$name"
           done
           {
-            printf 'CC=%s\nCXX=%s\nIPHONEOS_SDK=%s\n' "$wrappers/cc" "$wrappers/cxx" "$sdk"
+            printf 'CC=%s\nCXX=%s\nIOS_CLANG=%s\nIPHONEOS_SDK=%s\n' "$wrappers/cc" "$wrappers/cxx" "$clang" "$sdk"
           } >> "$GITHUB_ENV"
           {
             echo '### iPhoneOS toolchain'
@@ -154,6 +154,45 @@ jobs:
           path: gemini-web2api-ios-arm64
           if-no-files-found: error
 
+      - name: Install dpkg for deb packaging
+        run: |
+          trap 'echo "::error title=Install dpkg::Failed to install dpkg via Homebrew (line $LINENO)."' ERR
+          brew install dpkg
+          dpkg-deb --version | head -n 1
+
+      - name: Build rootless and roothide deb packages
+        run: |
+          set -E
+          trap 'echo "::error title=Build iOS debs::Dual-bootstrap deb packaging failed (line $LINENO)."' ERR
+          mkdir -p dist-debs
+          for target in "rootless:iphoneos-arm64:/var/jb" "roothide:iphoneos-arm64e:"; do
+            IFS=':' read -r bootstrap arch prefix <<< "$target"
+            echo "Building ${bootstrap} (${arch})..."
+            GEMINI_WEB2API_BIN="$PWD/$BINARY" \
+            APELIN_PROJECT_ROOT="$PWD" \
+            APELIN_PACKAGE_DIR="$PWD/dist-debs" \
+            APELIN_BOOTSTRAP="$bootstrap" \
+            APELIN_ARCHITECTURE="$arch" \
+            APELIN_PREFIX="$prefix" \
+            APELIN_BUILD_ID="ci-${GITHUB_RUN_ID:-local}-${bootstrap}" \
+            TMPDIR="${RUNNER_TEMP:?}" \
+              sh apelin/build.sh
+          done
+          ls -lh dist-debs/*.deb
+          {
+            printf '\n### Dual-bootstrap deb packages\n\n'
+            for deb in dist-debs/*.deb; do
+              printf -- '- `%s`\n' "$(basename "$deb")"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iOS deb packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-web2api-ios-debs
+          path: dist-debs/*.deb
+          if-no-files-found: error
+
       - name: Prepare iOS release assets
         if: github.ref == 'refs/heads/main'
         id: release_meta
@@ -165,7 +204,8 @@ jobs:
           }
           mkdir -p dist-ios
           cp "$BINARY" "dist-ios/${BINARY}"
-          (cd dist-ios && shasum -a 256 "${BINARY}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cp dist-debs/*.deb dist-ios/
+          (cd dist-ios && shasum -a 256 "${BINARY}" *.deb > SHA256SUMS.txt && cat SHA256SUMS.txt)
           echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
 
       - name: Publish iOS Release
@@ -173,6 +213,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release_meta.outputs.tag }}
-          name: ${{ steps.release_meta.outputs.tag }} (iOS arm64)
+          name: ${{ steps.release_meta.outputs.tag }} (iOS arm64 & debs)
           files: dist-ios/*
           generate_release_notes: true

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>Gemini Web2API</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>本地服务 (127.0.0.1:8083)</string>
+			<key>footerText</key>
+			<string>开启后由后台守护进程自动运行并监听 127.0.0.1:8083，关闭后立即停止服务。配置与数据库保存在 /var/mobile/Library/Application Support/gemini-web2api/。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>启用 127.0.0.1:8083 服务</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.daylight.gemini-web2api</string>
+			<key>PostNotification</key>
+			<string>com.daylight.gemini-web2api/changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>管理面板</string>
+			<key>footerText</key>
+			<string>服务运行期间可在浏览器打开 http://127.0.0.1:8083/admin 管理 Cookie 池与 API Key。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>打开管理面板 (127.0.0.1:8083/admin)</string>
+			<key>action</key>
+			<string>openAdminPanel</string>
+		</dict>
+	</array>
+</dict>
+</plist>
