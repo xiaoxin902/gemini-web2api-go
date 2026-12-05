@@ -2153,7 +2153,7 @@ async function doLogin() {
 // 匿名每小时 60 次，所以成功结果缓存 6 小时；失败不缓存，下次打开面板再试。
 // 不做一键自更新：Docker 部署换容器里的文件重启就没了，Windows 也覆盖不了运行中的 exe，
 // 所以只给出按部署方式的现成命令和下载链接。
-const REPO = 'zexadev/gemini-web2api-go';
+const REPO = 'xiaoxin902/gemini-web2api-go';
 const REPO_URL = 'https://github.com/' + REPO;
 const UPD_TTL_MS = 6 * 3600 * 1000;
 let CURRENT_VERSION = '';

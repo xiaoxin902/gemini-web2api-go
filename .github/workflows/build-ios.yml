@@ -6,7 +6,7 @@ on:
   workflow_call:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ios:
@@ -153,3 +153,26 @@ jobs:
           name: gemini-web2api-ios-arm64
           path: gemini-web2api-ios-arm64
           if-no-files-found: error
+
+      - name: Prepare iOS release assets
+        if: github.ref == 'refs/heads/main'
+        id: release_meta
+        run: |
+          ver="$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/app/server.go)"
+          test -n "$ver" || {
+            echo '::error title=iOS Release::Failed to read Version from internal/app/server.go.'
+            exit 1
+          }
+          mkdir -p dist-ios
+          cp "$BINARY" "dist-ios/${BINARY}"
+          (cd dist-ios && shasum -a 256 "${BINARY}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish iOS Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: ${{ steps.release_meta.outputs.tag }} (iOS arm64)
+          files: dist-ios/*
+          generate_release_notes: true
