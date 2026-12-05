@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+LABEL="com.daylight.gemini-web2api"
+
+if [ "${1:-}" = "remove" ] || [ "${1:-}" = "purge" ]; then
+    launchctl bootout "system/${LABEL}" 2>/dev/null || true
+    launchctl bootout "user/501/${LABEL}" 2>/dev/null || true
+    launchctl bootout "gui/501/${LABEL}" 2>/dev/null || true
+fi
