@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+
+LABEL="com.daylight.gemini-web2api"
+PLIST="@PREFIX@/Library/LaunchDaemons/${LABEL}.plist"
+
+ensure_mobile_dir() {
+    dir="${1:?}"
+    if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        mkdir -m 0755 "$dir"
+        chown -h 501:501 "$dir"
+    fi
+}
+
+ensure_mobile_dir "@ROOTFS@/var/mobile/Library"
+ensure_mobile_dir "@ROOTFS@/var/mobile/Library/Application Support"
+ensure_mobile_dir "@ROOTFS@/var/mobile/Library/Application Support/gemini-web2api"
+
+CONFIG="@ROOTFS@/var/mobile/Library/Application Support/gemini-web2api/config.json"
+if [ ! -e "$CONFIG" ] && [ ! -L "$CONFIG" ]; then
+    printf '%s\n' '{"host":"127.0.0.1","port":8083}' > "$CONFIG"
+    chmod 0644 "$CONFIG"
+    chown -h 501:501 "$CONFIG"
+fi
+
+launchctl bootout "system/${LABEL}" 2>/dev/null || true
+launchctl bootout "user/501/${LABEL}" 2>/dev/null || true
+launchctl bootout "gui/501/${LABEL}" 2>/dev/null || true
+launchctl bootstrap system "${PLIST}"
